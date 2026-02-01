@@ -2,32 +2,36 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class LightService
 {
-    private const CACHE_KEY = 'light_power_on';
-    private const CACHE_TTL = 86400; // 24 hours
+    private const HEARTBEAT_INTERVAL_SECONDS = 55;
 
     public function isPowerOn(): bool
     {
-        return (bool) Cache::get(self::CACHE_KEY, false);
+        $row = DB::table('power_state')->where('id', 1)->first();
+        return $row ? (bool) $row->is_on : false;
     }
 
     public function setPowerOn(bool $on): void
     {
-        Cache::put(self::CACHE_KEY, $on, self::CACHE_TTL);
+        DB::table('power_state')->where('id', 1)->update([
+            'is_on' => $on,
+            'updated_at' => now(),
+        ]);
     }
 
     public function getServiceUrl(): string
     {
-        return rtrim(config('services.light_service.url'), '/');
+        return rtrim((string) config('services.light_service.url'), '/');
     }
 
     /**
      * Отправить heartbeat на внешний сервис.
+     * Не чаще одного раза в HEARTBEAT_INTERVAL_SECONDS (защита через БД при cron + queue).
      */
     public function sendHeartbeat(): bool
     {
@@ -37,15 +41,30 @@ class LightService
             return false;
         }
 
+        $cutoff = now()->subSeconds(self::HEARTBEAT_INTERVAL_SECONDS);
+        $updated = DB::table('power_state')
+            ->where('id', 1)
+            ->where('is_on', true)
+            ->where(function ($q) use ($cutoff) {
+                $q->whereNull('last_heartbeat_at')->orWhere('last_heartbeat_at', '<', $cutoff);
+            })
+            ->update(['last_heartbeat_at' => now(), 'updated_at' => now()]);
+
+        if ($updated === 0) {
+            return false; // уже отправил другой процесс или свет выключен
+        }
+
         try {
             $response = Http::timeout(5)->post($url);
-            if (!$response->successful()) {
+            $ok = $response->successful();
+            if (!$ok) {
                 Log::warning('LightService: сервис вернул ' . $response->status());
-                return false;
             }
-            return true;
+            return $ok;
         } catch (\Throwable $e) {
             Log::error('LightService: ошибка запроса', ['message' => $e->getMessage()]);
+            // Откатываем last_heartbeat_at, чтобы повторить при следующем запуске
+            DB::table('power_state')->where('id', 1)->update(['last_heartbeat_at' => null]);
             return false;
         }
     }

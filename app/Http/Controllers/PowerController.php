@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\HeartbeatJob;
 use App\Services\LightService;
 use Illuminate\Http\JsonResponse;
 
@@ -14,6 +15,7 @@ class PowerController extends Controller
     public function powerOn(): JsonResponse
     {
         $this->lightService->setPowerOn(true);
+        HeartbeatJob::dispatch(); // запуск цепочки: job отправляет и перепланирует себя каждую минуту
 
         return response()->json(['status' => 'ok', 'power' => 'on']);
     }

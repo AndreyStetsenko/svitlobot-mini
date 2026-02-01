@@ -20,16 +20,10 @@ class SendLightHeartbeat extends Command
     public function handle(): int
     {
         if (!$this->lightService->isPowerOn()) {
-            $this->comment('Свет выключен, heartbeat не отправляется.');
             return self::SUCCESS;
         }
 
-        if ($this->lightService->sendHeartbeat()) {
-            $this->info('Heartbeat отправлен.');
-            return self::SUCCESS;
-        }
-
-        $this->warn('Не удалось отправить heartbeat.');
-        return self::FAILURE;
+        $this->lightService->sendHeartbeat(); // блокировка внутри не даст дублировать при работе очереди
+        return self::SUCCESS;
     }
 }
