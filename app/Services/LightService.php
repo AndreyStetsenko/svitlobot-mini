@@ -55,7 +55,7 @@ class LightService
         }
 
         try {
-            $response = Http::timeout(5)->post($url);
+            $response = Http::timeout(5)->get($url);
             $ok = $response->successful();
             if (!$ok) {
                 Log::warning('LightService: сервис вернул ' . $response->status());
